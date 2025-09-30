@@ -132,11 +132,9 @@
                             <h3 class="font-semibold text-lg mb-2">Itens do Pedido</h3>
                             <div class="flex items-end gap-4">
                                 <div class="flex-1">
-                                    <label for="item-type" class="block text-sm font-medium text-slate-700">Tipo de Açaí</label>
+                                    <label for="item-type" class="block text-sm font-medium text-slate-700">Produto</label>
                                     <select id="item-type" class="mt-1 w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500">
-                                        <option value="normal">Normal</option>
-                                        <option value="medio">Médio</option>
-                                        <option value="grosso">Grosso</option>
+                                        <!-- Opções serão carregadas dinamicamente -->
                                     </select>
                                 </div>
                                 <div class="flex-1">
@@ -177,24 +175,29 @@
             </section>
 
             <!-- Seção de Configurações (Preços) -->
-            <section id="settings" class="tab-content hidden">
-                 <div class="bg-white p-6 rounded-xl shadow-md max-w-md mx-auto">
-                    <h2 class="text-2xl font-bold mb-4">Configurar Preços (por Litro)</h2>
-                    <form id="prices-form" class="space-y-4">
+            <section id="settings" class="tab-content hidden space-y-6">
+                <!-- Card para cadastrar novo produto -->
+                <div class="bg-white p-6 rounded-xl shadow-md max-w-lg mx-auto">
+                    <h2 class="text-2xl font-bold mb-4">Cadastrar Novo Produto</h2>
+                    <form id="new-product-form" class="space-y-4">
                         <div>
-                            <label for="price-normal" class="block text-sm font-medium text-slate-700">Açaí Normal (R$)</label>
-                            <input type="number" id="price-normal" step="0.01" min="0" required class="mt-1 w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500">
+                            <label for="new-product-name" class="block text-sm font-medium text-slate-700">Nome do Produto</label>
+                            <input type="text" id="new-product-name" required class="mt-1 w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500" placeholder="Ex: Açaí com Banana">
                         </div>
-                         <div>
-                            <label for="price-medio" class="block text-sm font-medium text-slate-700">Açaí Médio (R$)</label>
-                            <input type="number" id="price-medio" step="0.01" min="0" required class="mt-1 w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500">
+                        <div>
+                            <label for="new-product-price" class="block text-sm font-medium text-slate-700">Preço (por Litro, R$)</label>
+                            <input type="number" id="new-product-price" step="0.01" min="0" required class="mt-1 w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500" placeholder="Ex: 15.50">
                         </div>
-                         <div>
-                            <label for="price-grosso" class="block text-sm font-medium text-slate-700">Açaí Grosso (R$)</label>
-                            <input type="number" id="price-grosso" step="0.01" min="0" required class="mt-1 w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500">
-                        </div>
-                        <button type="submit" id="save-prices-btn" class="w-full bg-indigo-600 text-white font-bold py-3 px-4 rounded-lg hover:bg-indigo-700">Salvar Preços</button>
+                        <button type="submit" id="save-product-btn" class="w-full bg-indigo-600 text-white font-bold py-3 px-4 rounded-lg hover:bg-indigo-700">Adicionar Produto</button>
                     </form>
+                </div>
+            
+                <!-- Card para listar produtos existentes -->
+                <div class="bg-white p-6 rounded-xl shadow-md max-w-lg mx-auto">
+                    <h2 class="text-2xl font-bold mb-4">Produtos Cadastrados</h2>
+                    <div id="product-list" class="space-y-3">
+                        <p class="text-slate-500">Carregando produtos...</p>
+                    </div>
                 </div>
             </section>
         </main>
@@ -231,7 +234,7 @@
         const db = getFirestore(app);
         const auth = getAuth(app);
         
-        let currentPrices = { normal: 0, medio: 0, grosso: 0 };
+        let productList = [];
         let currentOrderItems = [];
         let salesChart;
         let saleIdToDelete = null;
@@ -239,7 +242,6 @@
 
         const tabButtons = document.querySelectorAll('.tab-button');
         const tabContents = document.querySelectorAll('.tab-content');
-        const pricesForm = document.getElementById('prices-form');
         const saleForm = document.getElementById('sale-form');
         const addItemBtn = document.getElementById('add-item-btn');
         const orderSummaryList = document.getElementById('order-summary-list');
@@ -250,6 +252,8 @@
         const cancelDeleteBtn = document.getElementById('cancel-delete-btn');
         const dateSelector = document.getElementById('date-selector');
         const salesListTitle = document.getElementById('sales-list-title');
+        const newProductForm = document.getElementById('new-product-form');
+        const productListEl = document.getElementById('product-list');
 
         const notification = document.getElementById('notification');
         const notificationMessage = document.getElementById('notification-message');
@@ -258,12 +262,17 @@
         function showNotification(message, isError = false) {
             clearTimeout(notificationTimeout);
             notificationMessage.textContent = message;
-            notification.classList.remove('hidden', 'opacity-0', 'transform', 'translate-y-[-20px]', 'bg-red-600', 'bg-green-600');
-            notification.classList.add(isError ? 'bg-red-600' : 'bg-green-600', 'text-white');
+            notification.className = 'fixed top-5 right-5 max-w-sm z-50 py-3 px-5 rounded-lg shadow-xl text-white';
+            notification.classList.add(isError ? 'bg-red-600' : 'bg-green-600');
             
+            // Forçar reflow para reiniciar a animação
+            void notification.offsetWidth;
+
+            notification.classList.add('opacity-100', 'transform', 'translate-y-0');
+
             notificationTimeout = setTimeout(() => {
+                notification.classList.remove('opacity-100', 'translate-y-0');
                 notification.classList.add('opacity-0', 'transform', 'translate-y-[-20px]');
-                setTimeout(() => notification.classList.add('hidden'), 5000);
             }, 5000);
         }
 
@@ -280,46 +289,109 @@
             });
         });
 
-        const pricesRef = doc(db, "configuracoes", "precos");
-        onSnapshot(pricesRef, (doc) => {
-            if (doc.exists()) {
-                currentPrices = doc.data();
-                document.getElementById('price-normal').value = currentPrices.normal || '';
-                document.getElementById('price-medio').value = currentPrices.medio || '';
-                document.getElementById('price-grosso').value = currentPrices.grosso || '';
-            } else {
-                console.log("Documento de preços não encontrado! Crie um em Configurações.");
-            }
-        }, (error) => {
-            console.error("Erro ao carregar preços:", error);
-            if (error.code === 'permission-denied') {
-                showNotification("Erro de Permissão ao carregar preços. Verifique as regras de segurança do seu projeto no Firebase.", true);
-            } else {
-                showNotification("Erro ao carregar preços.", true);
-            }
-        });
+        // --- LÓGICA DE PRODUTOS ---
 
-        pricesForm.addEventListener('submit', async (e) => {
+        function renderProductList(products) {
+            productListEl.innerHTML = '';
+            if (products.length === 0) {
+                productListEl.innerHTML = '<p class="text-slate-500">Nenhum produto cadastrado.</p>';
+                return;
+            }
+            products.forEach(product => {
+                const productEl = document.createElement('div');
+                productEl.className = 'flex justify-between items-center bg-slate-50 p-3 rounded-lg';
+                productEl.innerHTML = `
+                    <div>
+                        <p class="font-semibold text-slate-800">${product.nome}</p>
+                        <p class="text-sm text-slate-600">${formatCurrency(product.preco)} / Litro</p>
+                    </div>
+                    <button data-id="${product.id}" data-name="${product.nome}" class="delete-product-btn p-2 rounded-full text-red-500 hover:bg-red-100" title="Apagar Produto">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                    </button>
+                `;
+                productListEl.appendChild(productEl);
+            });
+        }
+        
+        function updateSaleOptions(products) {
+            const itemTypeSelect = document.getElementById('item-type');
+            itemTypeSelect.innerHTML = '';
+            if (products.length === 0) {
+                itemTypeSelect.innerHTML = '<option disabled>Cadastre um produto primeiro</option>';
+            } else {
+                products.forEach(product => {
+                    const option = document.createElement('option');
+                    option.value = product.nome;
+                    option.textContent = `${product.nome} (${formatCurrency(product.preco)})`;
+                    option.dataset.price = product.preco;
+                    itemTypeSelect.appendChild(option);
+                });
+            }
+        }
+
+        newProductForm.addEventListener('submit', async (e) => {
             e.preventDefault();
-            const btn = document.getElementById('save-prices-btn');
-            btn.textContent = "Salvando...";
+            const btn = document.getElementById('save-product-btn');
+            btn.textContent = "Adicionando...";
             btn.disabled = true;
+
+            const productName = document.getElementById('new-product-name').value.trim();
+            const productPrice = parseFloat(document.getElementById('new-product-price').value);
+
+            if (!productName || isNaN(productPrice) || productPrice <= 0) {
+                showNotification("Por favor, preencha o nome e um preço válido.", true);
+                btn.textContent = "Adicionar Produto";
+                btn.disabled = false;
+                return;
+            }
+
             try {
-                const newPrices = {
-                    normal: parseFloat(document.getElementById('price-normal').value) || 0,
-                    medio: parseFloat(document.getElementById('price-medio').value) || 0,
-                    grosso: parseFloat(document.getElementById('price-grosso').value) || 0
-                };
-                await setDoc(pricesRef, newPrices);
-                showNotification("Preços atualizados com sucesso!", false);
+                await addDoc(collection(db, "produtos"), {
+                    nome: productName,
+                    preco: productPrice
+                });
+                showNotification(`Produto "${productName}" adicionado!`, false);
+                newProductForm.reset();
             } catch (error) {
-                console.error("Erro ao salvar preços:", error);
-                showNotification("Erro ao salvar preços.", true);
+                console.error("Erro ao adicionar produto:", error);
+                showNotification("Erro ao adicionar produto.", true);
             } finally {
-                btn.textContent = "Salvar Preços";
+                btn.textContent = "Adicionar Produto";
                 btn.disabled = false;
             }
         });
+
+        productListEl.addEventListener('click', async (e) => {
+            const deleteButton = e.target.closest('.delete-product-btn');
+            if (deleteButton) {
+                const productId = deleteButton.dataset.id;
+                const productName = deleteButton.dataset.name;
+                if (confirm(`Tem certeza que deseja apagar o produto "${productName}"?`)) {
+                    try {
+                        await deleteDoc(doc(db, "produtos", productId));
+                        showNotification("Produto apagado com sucesso!", false);
+                    } catch (error) {
+                        console.error("Erro ao apagar produto:", error);
+                        showNotification("Erro ao apagar produto.", true);
+                    }
+                }
+            }
+        });
+        
+        function listenToProducts() {
+            const productsQuery = query(collection(db, "produtos"), orderBy("nome", "asc"));
+            onSnapshot(productsQuery, (snapshot) => {
+                productList = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                renderProductList(productList);
+                updateSaleOptions(productList);
+                updateChartConfig(productList);
+            }, (error) => {
+                console.error("Erro ao carregar produtos:", error);
+                showNotification("Erro ao carregar produtos.", true);
+            });
+        }
+
+        // --- LÓGICA DE VENDAS ---
         
         function updateOrderSummary() {
             if (currentOrderItems.length === 0) {
@@ -332,9 +404,9 @@
             currentOrderItems.forEach((item, index) => {
                 const itemEl = document.createElement('div');
                 itemEl.className = 'flex justify-between items-center bg-slate-50 p-2 rounded';
-                const typeName = typeof item.type === 'string' ? item.type.charAt(0).toUpperCase() + item.type.slice(1) : 'Inválido';
+                const typeName = item.type;
                 itemEl.innerHTML = `
-                    <span>${item.quantity}L de Açaí ${typeName}</span>
+                    <span>${item.quantity}L de ${typeName}</span>
                     <span class="font-medium">${formatCurrency(item.quantity * item.pricePerLiter)}</span>
                 `;
                 orderSummaryList.appendChild(itemEl);
@@ -344,11 +416,18 @@
         }
 
         addItemBtn.addEventListener('click', () => {
-            const type = document.getElementById('item-type').value;
+            const itemTypeSelect = document.getElementById('item-type');
+            if (itemTypeSelect.options.length === 0 || itemTypeSelect.value === 'Cadastre um produto primeiro') {
+                showNotification('Nenhum produto cadastrado para vender.', true);
+                return;
+            }
+            const selectedOption = itemTypeSelect.options[itemTypeSelect.selectedIndex];
+            const type = selectedOption.value;
+            const pricePerLiter = parseFloat(selectedOption.dataset.price);
             const quantity = parseFloat(document.getElementById('item-quantity').value);
-            const pricePerLiter = currentPrices[type];
-            if (typeof pricePerLiter !== 'number' || pricePerLiter <= 0) {
-                showNotification(`Preço para açaí ${type} não está configurado.`, true);
+            
+            if (isNaN(pricePerLiter) || pricePerLiter <= 0) {
+                showNotification(`Preço para ${type} não é válido.`, true);
                 return;
             }
             if (isNaN(quantity) || quantity <= 0) {
@@ -470,6 +549,8 @@
                 showDeleteModal(docId);
             }
         });
+        
+        // --- DASHBOARD E INICIALIZAÇÃO ---
 
         function updateDashboard(sales, prevDayBilled) {
             const totalBilled = sales.filter(s => s.paymentStatus === 'pago').reduce((sum, s) => sum + (s.totalValue || 0), 0);
@@ -492,16 +573,28 @@
                 comparisonCard.innerHTML = `<p class="text-4xl font-bold text-slate-500">-</p>`;
             }
 
-            const litersByType = { normal: 0, medio: 0, grosso: 0 };
+            const litersByType = {};
+            productList.forEach(p => { litersByType[p.nome] = 0; });
+
             sales.flatMap(s => s.items || []).forEach(item => {
-                if(litersByType.hasOwnProperty(item.type)) {
+                if (litersByType.hasOwnProperty(item.type)) {
                     litersByType[item.type] += (item.quantity || 0);
                 }
             });
+            
             if (salesChart) {
-                salesChart.data.datasets[0].data = Object.values(litersByType);
+                salesChart.data.labels = productList.map(p => p.nome);
+                salesChart.data.datasets[0].data = productList.map(p => litersByType[p.nome] || 0);
                 salesChart.update();
             }
+        }
+
+        function updateChartConfig(products) {
+            if (!salesChart) return;
+            salesChart.data.labels = products.map(p => p.nome);
+            const backgroundColors = products.map((_, i) => `hsl(${(i * 50 + 240) % 360}, 70%, 60%)`);
+            salesChart.data.datasets[0].backgroundColor = backgroundColors;
+            salesChart.update();
         }
 
         function initializeChart() {
@@ -509,11 +602,11 @@
             salesChart = new Chart(ctx, {
                 type: 'doughnut',
                 data: {
-                    labels: ['Normal', 'Médio', 'Grosso'],
+                    labels: [], // Labels dinâmicos
                     datasets: [{
                         label: 'Litros Vendidos',
-                        data: [0, 0, 0],
-                        backgroundColor: ['#6366f1', '#818cf8', '#a5b4fc'],
+                        data: [], // Dados dinâmicos
+                        backgroundColor: [], // Cores dinâmicas
                         borderColor: '#f8fafc',
                         borderWidth: 4
                     }]
@@ -551,14 +644,12 @@
             salesListTitle.textContent = isToday ? "Vendas de Hoje" : `Vendas de ${selectedDate.toLocaleDateString('pt-BR')}`;
 
             const salesQuery = query(collection(db, "vendas"), where("createdAt", ">=", startOfDay), where("createdAt", "<=", endOfDay), orderBy("createdAt", "desc"));
-            // CORREÇÃO: Busca todas as vendas do dia anterior e filtra no código
             const prevDayQuery = query(collection(db, "vendas"), where("createdAt", ">=", startOfPrevDay), where("createdAt", "<=", endOfPrevDay));
 
             currentSalesListener = onSnapshot(salesQuery, async (snapshot) => {
                 const salesData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
                 
                 const prevDaySnapshot = await getDocs(prevDayQuery);
-                // CORREÇÃO: Filtra por 'pago' no lado do cliente
                 const prevDayBilled = prevDaySnapshot.docs
                     .filter(doc => doc.data().paymentStatus === 'pago')
                     .reduce((sum, doc) => sum + (doc.data().totalValue || 0), 0);
@@ -588,6 +679,7 @@
             .then(() => {
                 console.log("Autenticação anônima bem-sucedida.");
                 initializeChart();
+                listenToProducts();
                 
                 const todayString = new Date().toISOString().split('T')[0];
                 dateSelector.value = todayString;
